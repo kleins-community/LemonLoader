@@ -14,6 +14,16 @@ use std::{
 use crate::{errors::DynErr, melonenv::paths};
 
 pub fn copy_melonloader_data(env: &mut JNIEnv, modTime: DateTime<Utc>) -> Result<bool, DynErr> {
+    let marker_path = paths::BASE_DIR.join("MelonLoader").join(".assets_ok");
+    let stamp = modTime.timestamp().to_string();
+
+    // 避免每次启动都遍历全部资源
+    if let Ok(existing) = fs::read_to_string(&marker_path) {
+        if existing.trim() == stamp {
+            return Ok(false);
+        }
+    }
+
     let base = format!("{}/", paths::BASE_DIR.clone().display());
 
     unsafe {
@@ -25,6 +35,13 @@ pub fn copy_melonloader_data(env: &mut JNIEnv, modTime: DateTime<Utc>) -> Result
             modTime,
         );
     }
+
+    // 只有全部复制成功后才写标记
+    if let Some(parent) = marker_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&marker_path, stamp);
+
     Ok(true)
 }
 
@@ -99,15 +116,6 @@ unsafe fn copy_asset_to_path(
 
 unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateTime<Utc>) {
     let full_path = format!("{}/{}", base, filename);
-    let metadata = std::fs::metadata(&full_path);
-    if metadata.is_ok() {
-        let metadata = metadata.unwrap();
-        let fileModTime = metadata.modified().unwrap();
-        if fileModTime.duration_since(UNIX_EPOCH).unwrap().as_secs() > modTime.timestamp().try_into().unwrap() {
-            return;
-        }
-    }
-
     let asset_manager = get_asset_manager(env);
 
     let filename_cstr = CString::new(filename).unwrap();
@@ -116,10 +124,33 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
         filename_cstr.as_ptr(),
         ndk_sys::AASSET_MODE_UNKNOWN as i32,
     );
-    if std::path::Path::new(&full_path).exists() {
-        fs::remove_file(&full_path).unwrap();
+    if asset.is_null() {
+        return;
     }
-    let mut output_stream = fs::File::create(full_path).unwrap();
+
+    let asset_len = ndk_sys::AAsset_getLength(asset) as u64;
+
+    // 文件存在、大小一致、且比 APK 补丁时间新时跳过
+    if let Ok(metadata) = fs::metadata(&full_path) {
+        let mtime_ok = metadata
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() > modTime.timestamp() as u64)
+            .unwrap_or(false);
+        if metadata.len() == asset_len && mtime_ok {
+            ndk_sys::AAsset_close(asset);
+            return;
+        }
+    }
+
+    let tmp_path = format!("{}.tmp", full_path);
+    let output = fs::File::create(&tmp_path);
+    if output.is_err() {
+        ndk_sys::AAsset_close(asset);
+        return;
+    }
+    let mut output_stream = output.unwrap();
 
     const BUFFER_SIZE: usize = 1024;
     let mut buffer = [0u8; BUFFER_SIZE];
@@ -142,6 +173,10 @@ unsafe fn copy_file(filename: &str, base: &str, env: &mut JNIEnv, modTime: DateT
     ndk_sys::AAsset_close(asset);
 
     output_stream.flush().unwrap();
+    let _ = output_stream.sync_all();
+    drop(output_stream);
+
+    let _ = fs::rename(&tmp_path, &full_path);
 }
 
 fn create_directory(path: &str) -> bool {
