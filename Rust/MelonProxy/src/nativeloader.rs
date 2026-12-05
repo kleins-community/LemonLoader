@@ -5,12 +5,21 @@ use jni::{
 };
 use std::path::PathBuf;
 use std::ffi::CStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::libloading;
 use crate::libloading::load_lib;
 
+/// 防止 bootstrap 重复初始化
+static INITIALIZED: AtomicBool = AtomicBool::new(false);
+
 #[no_mangle]
 fn load(env: JNIEnv, _: JClass, _: JString) -> jboolean {
+    if INITIALIZED.swap(true, Ordering::SeqCst) {
+        info!("load skipped (already initialized)");
+        return 1;
+    }
+
     load_bootstrap(&env);
     load_lib_unity(&env);
     return 1;
