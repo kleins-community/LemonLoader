@@ -58,8 +58,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
         {
             Config.Initialize();
 
-            if (!MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode)
-                RemoteAPI.Contact();
+            Logger.Msg("RemoteAPI skipped (disabled for this build)");
 
             Packages.Cpp2IL cpp2IL_netcore = new Packages.Cpp2IL();
             if (MelonUtils.IsWindows
@@ -105,23 +104,7 @@ namespace MelonLoader.Il2CppAssemblyGenerator
             }
             Logger.Msg("Assembly Generation Needed!");
 
-            if (!MelonLaunchOptions.Il2CppAssemblyGenerator.OfflineMode)
-            {
-                Logger.Msg("Checking for Pre-Generated Assemblies...");
-                if (TryDownloadPreGenerated(CurrentGameAssemblyHash))
-                {
-                    Logger.Msg($"Extracting to {MelonEnvironment.MelonBaseDirectory}");
-
-                    string zip = Path.Combine(BasePath, "Pregenerated.zip");
-                    ZipFile.ExtractToDirectory(zip, MelonEnvironment.MelonBaseDirectory, true);
-
-                    Logger.Msg("Extracted");
-
-                    File.Delete(zip);
-
-                    return 0;
-                }
-            }
+            Logger.Msg("Pre-Generated Assemblies skipped (disabled for this build)");
 
             cpp2il.Cleanup();
             il2cppinterop.Cleanup();

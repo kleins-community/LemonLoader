@@ -27,8 +27,19 @@ namespace MelonLoader.Fixes
         {
             try
             {
-                Core.HarmonyInstance.Patch(AccessTools.Method(typeof(Assembly), nameof(Assembly.Load), new Type[] { typeof(byte[]), typeof(byte[]) }), new HarmonyMethod(typeof(DotnetAssemblyLoadContextFix), nameof(PreAssemblyLoad)));
-                Core.HarmonyInstance.Patch(AccessTools.Method(typeof(Assembly), nameof(Assembly.LoadFile)), new HarmonyMethod(typeof(DotnetAssemblyLoadContextFix), nameof(PreAssemblyLoadFile)));
+                // 某些 CoreCLR（例如 Android 上的 .NET 8）没有 Assembly.Load(byte[], byte[]) 重载，AccessTools.Method 会返回 null
+                // 先检查目标是否存在，不存在就跳过对应补丁，而不是让整个修复失败
+                MethodInfo loadBytes = AccessTools.Method(typeof(Assembly), nameof(Assembly.Load), new Type[] { typeof(byte[]), typeof(byte[]) });
+                if (loadBytes != null)
+                    Core.HarmonyInstance.Patch(loadBytes, new HarmonyMethod(typeof(DotnetAssemblyLoadContextFix), nameof(PreAssemblyLoad)));
+                else
+                    MelonLogger.Warning("DotnetAssemblyLoadContextFix: Assembly.Load(byte[], byte[]) not found, skipping.");
+
+                MethodInfo loadFile = AccessTools.Method(typeof(Assembly), nameof(Assembly.LoadFile));
+                if (loadFile != null)
+                    Core.HarmonyInstance.Patch(loadFile, new HarmonyMethod(typeof(DotnetAssemblyLoadContextFix), nameof(PreAssemblyLoadFile)));
+                else
+                    MelonLogger.Warning("DotnetAssemblyLoadContextFix: Assembly.LoadFile not found, skipping.");
 
                 //We have to load everything required for the verifier to avoid getting stuck in an infinite loop, prior to hooking AssemblyLoadContext.
                 AssemblyVerifier.EnsureInitialized();
