@@ -386,3 +386,6 @@ x64
 Rust/MelonProxy/jniLibs/
 Rust/Bootstrap/jniLibs/
 /jniLibs
+
+# build outputs
+dist/
