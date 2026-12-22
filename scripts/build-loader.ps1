@@ -89,7 +89,7 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 # 补齐 MonoMod 编译引用
 Step 'Populating MonoMod build references'
 $netNames = 'MonoMod.Backports.dll', 'MonoMod.Core.dll', 'MonoMod.ILHelpers.dll',
-            'MonoMod.RuntimeDetour.dll', 'MonoMod.Utils.dll', 'MonoMod.Patcher.dll'
+            'MonoMod.RuntimeDetour.dll', 'MonoMod.Utils.dll', 'MonoMod.Patcher.dll', 'MonoMod.Iced.dll'
 $genNames = 'MonoMod.Backports.dll', 'MonoMod.Core.dll', 'MonoMod.ILHelpers.dll',
             'MonoMod.RuntimeDetour.dll', 'MonoMod.Utils.dll'
 
@@ -100,11 +100,25 @@ $generatorDir = Join-Path $work 'MelonLoader\Dependencies\Il2CppAssemblyGenerato
 Publish-MonoRefs $generatorDir 'netstandard2.0' $genNames
 Publish-MonoRefs $generatorDir 'net6.0' $genNames
 
+$baseBackportsHash = (Get-FileHash (Join-Path $work 'MelonLoader\net8\MonoMod.Backports.dll') -Algorithm SHA256).Hash
+
 # 构建
 if (-not $SkipManaged) {
     Step 'Building MelonLoader (net8)'
     & dotnet build (Join-Path $repo 'MelonLoader\MelonLoader.csproj') -c $Configuration -f net8
     if ($LASTEXITCODE -ne 0) { throw 'MelonLoader build failed.' }
+
+    Step 'Building MelonLoader.NativeHost (net8)'
+    $nativeHostOut = Join-Path $repo 'obj\nativehost_build'
+    if (Test-Path $nativeHostOut) { Remove-Item $nativeHostOut -Recurse -Force }
+    & dotnet build (Join-Path $repo 'MelonLoader.NativeHost\MelonLoader.NativeHost.csproj') -c $Configuration -f net8 -o $nativeHostOut
+    if ($LASTEXITCODE -ne 0) { throw 'MelonLoader.NativeHost build failed.' }
+    $melonOutput = Join-Path $repo "MelonLoader\Output\$Configuration\MelonLoader\net8"
+    foreach ($file in 'MelonLoader.NativeHost.dll', 'MelonLoader.NativeHost.deps.json', 'MelonLoader.runtimeconfig.json') {
+        $source = Join-Path $nativeHostOut $file
+        if (-not (Test-Path $source)) { throw "Missing NativeHost build output: $source" }
+        Copy-Item $source (Join-Path $melonOutput $file) -Force
+    }
 
     Step 'Building SupportModules/Il2Cpp'
     & dotnet build (Join-Path $repo 'Dependencies\SupportModules\Il2Cpp\Il2Cpp.csproj') -c $Configuration
@@ -171,6 +185,20 @@ if (-not $SkipVerify) {
         }
         Write-Host "  $rel -> $version"
     }
+
+    $backportsPath = Join-Path $work 'MelonLoader\net8\MonoMod.Backports.dll'
+    $backportsHash = (Get-FileHash $backportsPath -Algorithm SHA256).Hash
+    if ($backportsHash -ne $baseBackportsHash) {
+        throw "MonoMod.Backports variant mismatch: expected the base net8 build ($baseBackportsHash), got $backportsHash"
+    }
+    Write-Host '  MonoMod.Backports -> base net8 build'
+
+    $nativeHostDepsPath = Join-Path $work 'MelonLoader\net8\MelonLoader.NativeHost.deps.json'
+    $nativeHostDeps = Get-Content $nativeHostDepsPath -Raw
+    if ($nativeHostDeps -notmatch 'Il2CppInterop\.HarmonySupport') {
+        throw 'MelonLoader.NativeHost.deps.json does not include Il2CppInterop.HarmonySupport'
+    }
+    Write-Host '  MelonLoader.NativeHost.deps.json -> includes Il2CppInterop.HarmonySupport'
 }
 
 # 打包
