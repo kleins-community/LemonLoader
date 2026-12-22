@@ -3,6 +3,7 @@ using MelonLoader.Modules;
 using System;
 using System.Diagnostics;
 using System.IO;
+using MelonLoader.Resolver;
 using MelonLoader.Utils;
 
 namespace MelonLoader.InternalUtils
@@ -15,6 +16,11 @@ namespace MelonLoader.InternalUtils
 
         internal static bool Run()
         {
+            // 生成器依赖（Cpp2IL.Core、Il2CppInterop 等）位于它自己的目录
+            string moduleDir = Path.GetDirectoryName(moduleInfo.fullPath);
+            if (!string.IsNullOrEmpty(moduleDir))
+                MelonAssemblyResolver.AddSearchDirectory(moduleDir);
+
             var module = MelonModule.Load(moduleInfo);
             if (module == null)
                 return true;
