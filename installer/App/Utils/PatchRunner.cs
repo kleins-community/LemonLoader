@@ -211,11 +211,10 @@ public static class PatchRunner
     private static async Task EnsureBundledMelonDataAsync()
     {
         string localPath = Path.Combine(_basePath, "melon_data.zip");
-        if (File.Exists(localPath))
-            return;
 
         try
         {
+            // 每次打补丁都从当前安装器 APK 中释放，避免旧版本留下的缓存覆盖新 payload
             using Stream bundled = await Microsoft.Maui.Storage.FileSystem.OpenAppPackageFileAsync("melon_data.zip");
             Directory.CreateDirectory(_basePath);
             using FileStream output = File.Create(localPath);
@@ -230,25 +229,6 @@ public static class PatchRunner
 
     private static async Task<bool> DownloadMelonData(string destination)
     {
-#if DEBUG
-        if (File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "melon_data/melon_data.zip")))
-        {
-            _logger?.Log("Using local melon data");
-
-            File.Copy(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "melon_data/melon_data.zip"), destination);
-            return true;
-        }
-
-        if (File.Exists(@"/sdcard/Download/melon_data.zip"))
-        {
-            _logger?.Log("Using local melon data");
-
-            File.Copy(@"/sdcard/Download/melon_data.zip", destination);
-            return true;
-        }
-#endif
-
-        // 优先使用随安装器/手动放置的 melon_data.zip
         string localMelonData = Path.Combine(_basePath, "melon_data.zip");
         if (File.Exists(localMelonData))
         {
