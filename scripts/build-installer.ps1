@@ -52,18 +52,18 @@ Write-Host "Using melon_data.zip: $MelonData"
 
 Step 'Building installer (net8.0-android)'
 $project = Join-Path $installer 'App\MelonLoader.Installer.App.csproj'
+$binDir = if ($OutDir) { [IO.Path]::GetFullPath($OutDir) } else { Join-Path $installer "App\bin\$Configuration\net8.0-android" }
+$outDirArg = $binDir.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
 $buildArgs = @(
     $project, '-c', $Configuration, '-f', 'net8.0-android',
     "-p:AndroidSdkDirectory=$AndroidSdkDirectory",
     "-p:JavaSdkDirectory=$JavaHome",
     '-p:AndroidKeyStore=false',
-    '-p:AndroidPackageFormat=apk'
+    '-p:AndroidPackageFormat=apk',
+    "-p:OutDir=$outDirArg"
 )
-if ($OutDir) { $buildArgs += "-p:OutDir=$OutDir" }
 & dotnet build @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
-
-$binDir = if ($OutDir) { $OutDir } else { Join-Path $installer "App\bin\$Configuration\net8.0-android" }
 $unsigned = Get-ChildItem $binDir -Filter '*.apk' |
     Where-Object { $_.Name -notmatch '-Signed\.apk$' } |
     Sort-Object LastWriteTime |
